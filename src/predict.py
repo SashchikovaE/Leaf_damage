@@ -17,22 +17,15 @@ class LeafPredictor:
         self._load_artifacts()
 
     def _load_artifacts(self) -> None:
-        """Извлекает модель и список классов из zip-архива."""
         if not self.archive_path.exists():
             raise FileNotFoundError(f"Архив с моделью не найден: {self.archive_path}. Сначала запустите train.py.")
 
         with zipfile.ZipFile(self.archive_path, 'r') as zipf:
             zipf.extract("model.joblib", path=".")
             zipf.extract("classes.npz", path=".")
-
-        # 1. Загружаем модель
         self.model = joblib.load("model.joblib")
-
-        # 2. Безопасно читаем classes.npz и сразу КРОЕМ файл с помощью 'with'
         with np.load("classes.npz") as classes_data:
             self.classes = classes_data['classes'].tolist()
-
-        # 3. Теперь файлы полностью освобождены из памяти и их можно спокойно удалить
         Path("model.joblib").unlink(missing_ok=True)
         Path("classes.npz").unlink(missing_ok=True)
 
@@ -95,7 +88,6 @@ class LeafPredictor:
         return predicted_class, img_rgb, segmented_rgb
 
     def display_and_save_prediction(self, image_path):
-        """Визуализирует результат, сохраняет рисунок в папку images/ и отображает окно."""
         predicted_class, img_rgb, segmented_rgb = self.predict(image_path)
 
         fig = plt.figure(figsize=(10, 7), facecolor='#1e1e1e')

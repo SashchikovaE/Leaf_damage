@@ -48,7 +48,6 @@ class LeafTrainer:
         return feat_arr
 
     def augment_image(self, img_path: Path, aug_type: int) -> np.ndarray:
-        """Быстрая аугментация."""
         img = cv2.imread(str(img_path))
         if aug_type == 0:
             return cv2.flip(img, 1)

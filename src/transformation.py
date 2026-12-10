@@ -2,46 +2,48 @@ import sys
 import os
 import argparse
 from pathlib import Path
-from typing import Tuple, List, Dict
+from typing import Tuple, Dict
 import numpy as np
 import cv2
 import matplotlib.pyplot as plt
 
 class ImageTransformer:
     VALID_EXTENSIONS = ('.png', '.jpg', '.jpeg', '.bmp', '.tiff', '.webp')
+
     def __init__(self):
-        pass
+        self.images_dir = Path("images")
+        self.images_dir.mkdir(parents=True, exist_ok=True)
 
     @staticmethod
-    def apply_gaussian_blur(img, kernel_size=15):
+    def apply_gaussian_blur(img: np.ndarray, kernel_size: int = 15) -> np.ndarray:
         return cv2.GaussianBlur(img, (kernel_size, kernel_size), 0)
 
     @staticmethod
-    def create_mask(img):
+    def create_mask(img: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
         hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
         lower_green = np.array([25, 35, 35])
         upper_green = np.array([85, 255, 255])
         mask = cv2.inRange(hsv, lower_green, upper_green)
+
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
         mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
         mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+
         masked_img = cv2.bitwise_and(img, img, mask=mask)
         return mask, masked_img
 
     @staticmethod
-    def draw_roi(img, mask):
+    def draw_roi(img: np.ndarray, mask: np.ndarray) -> np.ndarray:
         roi_img = img.copy()
         contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-
         if contours:
             c = max(contours, key=cv2.contourArea)
             x, y, w, h = cv2.boundingRect(c)
             cv2.rectangle(roi_img, (x, y), (x + w, y + h), (255, 0, 0), 3)
-
         return roi_img
 
     @staticmethod
-    def analyze_object(img, mask):
+    def analyze_object(img: np.ndarray, mask: np.ndarray) -> np.ndarray:
         analyzed_img = img.copy()
         contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         if contours:
@@ -53,24 +55,20 @@ class ImageTransformer:
         return analyzed_img
 
     @staticmethod
-    def draw_pseudolandmarks(img, mask):
+    def draw_pseudolandmarks(img: np.ndarray, mask: np.ndarray) -> np.ndarray:
         landmarks_img = img.copy()
         contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-
         if contours:
             c = max(contours, key=cv2.contourArea)
             step = max(1, len(c) // 40)
             points = c[::step]
-
             for i, pt in enumerate(points):
                 x, y = pt[0]
-                color = (255, 0, 255) if i % 2 == 0 else (0, 165, 255)  # Пурпурный / Оранжевый
+                color = (255, 0, 255) if i % 2 == 0 else (0, 165, 255)
                 cv2.circle(landmarks_img, (x, y), 4, color, -1)
-
         return landmarks_img
 
     def get_transformations(self, img_bgr: np.ndarray) -> Dict[str, np.ndarray]:
-        """Собирает все 6 ключевых преобразований в один словарь."""
         img_rgb = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB)
         blur = self.apply_gaussian_blur(img_rgb)
         mask, masked_img = self.create_mask(img_bgr)
@@ -87,7 +85,7 @@ class ImageTransformer:
             "Figure IV.6: Pseudolandmarks": landmarks
         }
 
-    def plot_single_file(self, file_path: Path) -> None:
+    def plot_and_save_single_file(self, file_path: Path) -> None:
         if not file_path.exists():
             print(f"Ошибка: Файл {file_path} не найден.")
             return
@@ -98,8 +96,6 @@ class ImageTransformer:
             return
 
         transformations = self.get_transformations(img_bgr)
-
-        # 1. Построение 6 сетчатых графиков
         fig, axes = plt.subplots(3, 2, figsize=(10, 12))
         fig.canvas.manager.set_window_title(f"Transformations - {file_path.name}")
 
@@ -111,15 +107,14 @@ class ImageTransformer:
             ax.tick_params(axis='both', which='major', labelsize=8)
 
         plt.tight_layout()
+        transform_save_path = self.images_dir / f"{file_path.stem}_transformations.png"
+        fig.savefig(transform_save_path, dpi=300, bbox_inches='tight')
+        print(f"Рисунок трансформаций сохранен в: {transform_save_path.resolve()}")
         plt.show()
+        self.plot_and_save_color_histogram(cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB), file_path)
 
-        # 2. Построение цветовой гистограммы
-        self.plot_color_histogram(cv2.cvtColor(img_bgr, cv2.COLOR_BGR2RGB))
-
-    @staticmethod
-    def plot_color_histogram(img_rgb: np.ndarray) -> None:
-        """Строит гистограмму распределения интенсивности пикселей по каналам."""
-        plt.figure(figsize=(9, 5))
+    def plot_and_save_color_histogram(self, img_rgb: np.ndarray, file_path: Path) -> None:
+        fig = plt.figure(figsize=(9, 5))
         plt.style.use('ggplot')
 
         hsv = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2HSV)
@@ -145,10 +140,13 @@ class ImageTransformer:
         plt.legend(title='color Channel', loc='upper right')
         plt.grid(True, alpha=0.3)
         plt.tight_layout()
+
+        hist_save_path = self.images_dir / f"{file_path.stem}_histogram.png"
+        fig.savefig(hist_save_path, dpi=300, bbox_inches='tight')
+        print(f"Рисунок гистограммы сохранен в: {hist_save_path.resolve()}")
         plt.show()
 
     def process_directory(self, src_dir: Path, dst_dir: Path) -> None:
-        """Сохраняет все преобразования изображений в указанный целевой каталог."""
         if not src_dir.exists():
             print(f"Ошибка: Исходный каталог {src_dir} не найден.")
             return
@@ -163,22 +161,17 @@ class ImageTransformer:
                     img_bgr = cv2.imread(str(src_file))
                     if img_bgr is None:
                         continue
-
                     rel_path = src_file.relative_to(src_dir)
                     out_subdir = dst_dir / rel_path.parent
                     out_subdir.mkdir(parents=True, exist_ok=True)
-
                     transformations = self.get_transformations(img_bgr)
                     stem = src_file.stem
-
                     for title, img_data in transformations.items():
                         suffix = title.split(':')[1].strip().replace(' ', '_').lower()
                         out_name = f"{stem}_{suffix}.jpg"
                         out_path = out_subdir / out_name
                         cv2.imwrite(str(out_path), cv2.cvtColor(img_data, cv2.COLOR_RGB2BGR))
-
                     count += 1
-
         print(f"Успешно обработано изображений: {count}. Результаты сохранены в '{dst_dir}'.")
 
 
@@ -187,7 +180,6 @@ if __name__ == "__main__":
     parser.add_argument("path", nargs="?", type=str, help="Путь к отдельному изображению")
     parser.add_argument("-src", "--src", type=str, help="Исходная директория с изображениями")
     parser.add_argument("-dst", "--dst", type=str, help="Целевая директория для сохранения результатов")
-    parser.add_argument("-mask", "--mask", action="store_true", help="Опциональный флаг применения маски")
 
     args = parser.parse_args()
     transformer = ImageTransformer()
@@ -195,6 +187,6 @@ if __name__ == "__main__":
     if args.src and args.dst:
         transformer.process_directory(Path(args.src).resolve(), Path(args.dst).resolve())
     elif args.path:
-        transformer.plot_single_file(Path(args.path).resolve())
+        transformer.plot_and_save_single_file(Path(args.path).resolve())
     else:
         parser.print_help()
